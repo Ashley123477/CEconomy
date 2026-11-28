@@ -1,0 +1,52 @@
+CEconomy 1.0.13: selective inventory selling
+
+In a bulk trading screen for a buying post, eligible inventory stacks show a
+compact authoritative valuation: item identity, Each and Stack total. Holding
+Alt shows the controls. Holding Ctrl+Shift additionally shows the eligible
+inventory count and combined payout, calculated from the shown per-stack prices.
+
+Left click sells one item from the clicked slot. Shift+left click sells its whole
+stack. Ctrl+Shift+left click sells all eligible inventory items accepted by this
+buyer, including the existing armor/offhand sale-source rule. Nonmatching items,
+right click, keyboard movement and carrying an item retain ordinary inventory
+behavior. Double-click collection is suppressed for eligible sale slots.
+
+Success-only green slot sparkles and a quiet coin sound follow server
+acknowledgment. The client does not shrink stock, award money or play success
+effects speculatively. Rejected/stale sales show a short reason and refresh prices.
+The screen permits one pending click sale at a time. Ordinary purchase posts are
+unchanged; the existing bulk/set-size trade button is retained.
+
+Pricing belongs to optional TradeMatchProvider implementations. describe(Context,
+ItemStack) is a new default presentation hook; existing providers remain compatible.
+CEconomy contains no cannabis identifiers, schemas, price tables or dependency.
+CalemiCrime 2.0.52 supplies cannabis titles such as Blue Cheese — Superior.
+CalemiCrime's existing provider still handles variant eligibility and valuation.
+No strain prices, growth rates, quality boundaries or discovery rules were changed.
+
+Server safety
+- Menu, post, dimension, distance, access, alive/spectator state and token are checked.
+- Tokens identify server-owned, expiring inventory/configuration/provider snapshots.
+- Requests contain only source slot/action/token, never an item, price or quantity.
+- Exact selected slots/counts are passed to the provider and retained for commit.
+- Provider substitution, incomplete selections and changed displayed totals reject.
+- Fresh quote/commit checks preserve funding, capacity, item components and rollback.
+- All inventory sales either commit completely or reject; no hidden partial sale.
+- Tokens are consumed on an attempted valid sale; replay cannot duplicate payment.
+- Finite buying posts retain actual consumed variants and debit their own bank.
+- Admin buying posts use their existing discard/payment behavior.
+
+Ordinary unbound buying posts use exact item/component matching and their configured
+unit price. Inventory-click selling is unavailable for zero-priced offers or set
+prices that do not divide into whole integer currency units per item. Their existing
+set-size button remains available; rounding cannot create a profit exploit.
+
+Network protocol is ceconomy:main:6; matching CEconomy 1.0.13 is needed on both sides.
+CalemiCrime's optional CEconomy integration requires 1.0.13 when CEconomy is present.
+CalemiCrime still loads without CEconomy. No deployment or world/playerdata changes.
+
+Validation: source compilation and release packaging only. Runtime, automated
+regression, visual, multiplayer and server acceptance tests were deferred at the
+user's explicit request. Implementation is not claimed as runtime-verified.
+Release ceconomy-1.0.13.jar SHA256: 9F90334CECE7B016F4761BFE82F203133DADF44878FBB93F80A8D926F400007A
+Release calemicrime-2.0.52.jar SHA256: 28CF0CE60DB39162299BA3EB133425FC078F2200EA9CA3CF1E69CC4773E8A7C1

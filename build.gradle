@@ -1,126 +1,407 @@
 plugins {
-    id 'fabric-loom' version '1.6-SNAPSHOT'
+    id 'idea'
+    id 'java-library'
     id 'maven-publish'
-    id "me.modmuss50.mod-publish-plugin" version "${publish_version}"
+    id 'net.neoforged.moddev' version '2.0.143'
+    id 'com.gradleup.shadow' version '9.2.2'
+    id 'me.modmuss50.mod-publish-plugin' version '2.2.1'
 }
 
-version = project.mod_version
-group = project.maven_group
-
-base {
-    archivesName = project.archives_base_name
+tasks.withType(Wrapper).configureEach {
+    // Define wrapper values here so as to not have to always do so when updating gradlew.properties.
+    // Switching this to Wrapper.DistributionType.ALL will download the full gradle sources that comes with
+    // documentation attached on cursor hover of gradle classes and methods. However, this comes with increased
+    // file size for Gradle. If you do switch this to ALL, run the Gradle wrapper task twice afterwards.
+    // (Verify by checking gradle/wrapper/gradle-wrapper.properties to see if distributionUrl now points to `-all`)
+    distributionType = Wrapper.DistributionType.BIN
 }
+
+version = mod_version
+group = mod_group_id
 
 repositories {
-
-    maven {
-        name = "Cloth Config Maven"
-        url "https://maven.shedaniel.me/"
-    }
-
-    maven {
-        name = "Mod Menu Maven"
-        url "https://maven.terraformersmc.com/releases/"
-    }
+    mavenCentral()
+    mavenLocal()
 
     maven {
         name = "Calemi Core Maven"
         url = "https://www.cursemaven.com"
     }
 
-    maven {
-        name = 'Trinkets Maven'
-        url = 'https://maven.ladysnake.org/releases'
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = "Modrinth"
+                url = "https://api.modrinth.com/maven"
+            }
+        }
+        filter {
+            includeGroup "maven.modrinth"
+        }
     }
 }
 
-fabricApi {
-    configureDataGeneration()
+base {
+    archivesName = mod_id
 }
+
+// Mojang ships Java 21 to end users starting in 1.20.5, so mods should target Java 21.
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+sourceSets {
+    tradeIntegration {
+        java.srcDirs = ['src/tradeIntegration/java', 'src/testFixtures/java']
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+    test.java.srcDir 'src/testFixtures/java'
+    if (providers.gradleProperty('cplotsVerificationJar').isPresent()) {
+        cplotsIntegration {
+            compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+            runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+        }
+    }
+}
+
+// Native development/regression tools. Normal clients use the small guard bundled
+// in the mod and do not require CMake, a compiler, or a replacement GLFW library.
+def guardedInteractiveGlfw = System.getProperty('os.name').startsWith('Windows') &&
+        System.getProperty('os.arch') in ['amd64', 'x86_64']
+def interactiveGlfwDir = layout.buildDirectory.dir('native-glfw/guarded')
+def interactiveGlfwDll = interactiveGlfwDir.map { it.file('bin/glfw3.dll') }
+if (guardedInteractiveGlfw) {
+    configurations { glfwVerificationNatives }
+    def configureGlfw = tasks.register('configureInteractiveGlfw', Exec) {
+        inputs.files(fileTree('tools/glfw'))
+        outputs.file(interactiveGlfwDir.map { it.file('CMakeCache.txt') })
+        commandLine 'cmake', '-S', file('tools/glfw'), '-B', interactiveGlfwDir.get().asFile,
+                '-G', 'Visual Studio 17 2022', '-A', 'x64'
+        // An already downloaded, checksum-verified archive also permits offline rebuilds.
+        def archive = layout.buildDirectory.file('native-glfw/glfw-3.4.zip').get().asFile
+        if (archive.exists()) args "-DGLFW_ARCHIVE=${archive.absolutePath.replace('\\', '/')}"
+    }
+    def buildGlfw = tasks.register('buildInteractiveGlfw', Exec) {
+        dependsOn configureGlfw
+        inputs.files(fileTree('tools/glfw'))
+        outputs.files(interactiveGlfwDll,
+                interactiveGlfwDir.map { it.file('bin/glfw_active_window_regression.exe') },
+                interactiveGlfwDir.map { it.file('bin/ceconomy_glfw_guard.dll') })
+        commandLine 'cmake', '--build', interactiveGlfwDir.get().asFile, '--config', 'Release'
+    }
+    tasks.register('verifyInteractiveGlfw', Exec) {
+        dependsOn buildGlfw
+        commandLine interactiveGlfwDir.get().file('bin/glfw_active_window_regression.exe').asFile,
+                interactiveGlfwDll.get().asFile
+    }
+    def extractStockGlfw = tasks.register('extractVerificationGlfw', Sync) {
+        from({ configurations.glfwVerificationNatives.collect { zipTree(it) } }) {
+            include '**/glfw.dll'
+            eachFile { path = name }
+            includeEmptyDirs = false
+        }
+        into layout.buildDirectory.dir('native-glfw/stock')
+    }
+    tasks.register('updateBundledGlfwGuard', Copy) {
+        dependsOn buildGlfw
+        from interactiveGlfwDir.map { it.file('bin/ceconomy_glfw_guard.dll') }
+        into 'src/main/resources/assets/ceconomy/native/windows-x86_64'
+    }
+    tasks.register('verifyClientGlfwGuard', Exec) {
+        dependsOn buildGlfw, extractStockGlfw
+        commandLine interactiveGlfwDir.get().file('bin/glfw_active_window_regression.exe').asFile,
+                layout.buildDirectory.file('native-glfw/stock/glfw.dll').get().asFile,
+                file('src/main/resources/assets/ceconomy/native/windows-x86_64/ceconomy_glfw_guard.dll')
+    }
+    tasks.matching { it.name == 'runInteractiveGuiClient' }.configureEach {
+        dependsOn 'verifyClientGlfwGuard'
+    }
+}
+
+neoForge {
+    // Specify the version of NeoForge to use.
+    version = project.neo_version
+
+    parchment {
+        mappingsVersion = project.parchment_mappings_version
+        minecraftVersion = project.parchment_minecraft_version
+    }
+
+    // This line is optional. Access Transformers are automatically detected
+    // accessTransformers = project.files('src/main/resources/META-INF/accesstransformer.cfg')
+
+    // Default run configurations.
+    // These can be tweaked, removed, or duplicated as needed.
+    runs {
+        client {
+            client()
+
+            // Comma-separated list of namespaces to load gametests from. Empty = all namespaces.
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        server {
+            server()
+            programArgument '--nogui'
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        // Opt-in real client/server GUI fixtures, kept in a dedicated test directory.
+        interactiveGuiClient {
+            client()
+            gameDirectory = project.file('build/interactive-gui-run')
+            systemProperty 'ceconomy.interactiveGuiTests', 'true'
+            systemProperty 'ceconomy.tradeTests', 'true'
+            programArguments.addAll '--width', '1280', '--height', '900'
+            if (providers.gradleProperty('interactiveGuiWorld').isPresent()) {
+                programArguments.addAll '--quickPlaySingleplayer', providers.gradleProperty('interactiveGuiWorld').get()
+            }
+        }
+
+        // This run config launches GameTestServer and runs all registered gametests, then exits.
+        // By default, the server will crash when no gametests are provided.
+        // The gametest system is also enabled by default for other run configs under the /test command.
+        gameTestServer {
+            type = "gameTestServer"
+            gameDirectory = project.file('run-game-tests')
+            systemProperty 'ceconomy.tradeTests', 'true'
+            // The tests intentionally use Minecraft's built-in empty template.
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'minecraft'
+        }
+
+        tradeGameTestServer {
+            type = 'gameTestServer'
+            gameDirectory = project.file(providers.gradleProperty('tradeVerificationMods').isPresent() ? 'run-vendor-trade-tests' : 'run-standalone-trade-tests')
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            systemProperty 'ceconomy.tradeTests', 'true'
+            systemProperty 'ceconomy.tradeFixture', project.file('src/test/resources/trades/owned-all-sheet.json').absolutePath
+            systemProperty 'ceconomy.vendorTradeTests', providers.gradleProperty('tradeVerificationMods').isPresent().toString()
+        }
+
+        if (providers.gradleProperty('cplotsVerificationJar').isPresent()) {
+            cplotsGameTestServer {
+                type = 'gameTestServer'
+                gameDirectory = project.file('run-cplots-economy-tests')
+                systemProperty 'ceconomy.tradeTests', 'true'
+                systemProperty 'neoforge.enabledGameTestNamespaces', 'ceconomy_cplots'
+            }
+        }
+
+        data {
+            data()
+
+            // example of overriding the workingDirectory set in configureEach above, uncomment if you want to use it
+            // gameDirectory = project.file('run-data')
+
+            // Specify the modid for data generation, where to output the resulting resource, and where to look for existing resources.
+            programArguments.addAll '--mod', project.mod_id, '--all', '--output', file('src/generated/resources/').getAbsolutePath(), '--existing', file('src/main/resources/').getAbsolutePath()
+        }
+
+        // applies to all the run configs above
+        configureEach {
+            // Recommended logging data for a userdev environment
+            // The markers can be added/remove as needed separated by commas.
+            // "SCAN": For mods scan.
+            // "REGISTRIES": For firing of registry events.
+            // "REGISTRYDUMP": For getting the contents of all registries.
+            systemProperty 'forge.logging.markers', 'REGISTRIES'
+
+            // Recommended logging level for the console
+            // You can set various levels here.
+            // Please read: https://stackoverflow.com/questions/2031163/when-to-use-the-different-log-levels
+            logLevel = org.slf4j.event.Level.DEBUG
+        }
+    }
+
+    mods {
+        // define mod <-> source bindings
+        // these are used to tell the game which sources are for which mod
+        // mostly optional in a single mod project
+        // but multi mod projects should define one per mod
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+            sourceSet(sourceSets.tradeIntegration)
+            if (providers.gradleProperty('cplotsVerificationJar').isPresent()) sourceSet(sourceSets.cplotsIntegration)
+        }
+    }
+}
+
+// Include resources generated by data generators.
+sourceSets.main.resources {
+    srcDir 'src/generated/resources'
+    // Datagen bookkeeping, not a game resource.
+    exclude '.cache/**'
+}
+
+// Sets up a dependency configuration called 'localRuntime'.
+// This configuration should be used instead of 'runtimeOnly' to declare
+// a dependency that will be present for runtime testing but that is
+// "optional", meaning it will not be pulled by dependents of this mod.
+configurations {
+    googleAuth
+    runtimeClasspath.extendsFrom localRuntime
+    testCompileClasspath.extendsFrom modDevCompileDependencies
+    testRuntimeClasspath.extendsFrom modDevRuntimeDependencies
+}
+
+// Isolate Google's current dependencies from Minecraft's pinned Gson/Guava versions.
+def shadedGoogleAuth = tasks.register('shadedGoogleAuth', com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar) {
+    configurations = [project.configurations.googleAuth]
+    archiveBaseName = 'ceconomy-google-auth'
+    archiveVersion = '1.50.0'
+    archiveClassifier = ''
+    destinationDirectory = layout.buildDirectory.dir('auth-library')
+    manifest.attributes('Automatic-Module-Name': 'com.ashley.ceconomy.googleauth')
+    ['com.google', 'io.grpc', 'io.opencensus', 'org.apache', 'org.checkerframework',
+     'org.jspecify', 'javax.annotation'].each { namespace ->
+        relocate namespace, 'com.ashley.ceconomy.internal.' + namespace
+    }
+    mergeServiceFiles()
+    exclude 'module-info.class', 'META-INF/versions/**/module-info.class', 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA'
+}
+// Only the isolated library is shaded; the release mod is the normal NeoForge jar.
+tasks.named('shadowJar') { enabled = false }
 
 dependencies {
-    minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
-    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
-    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    if (guardedInteractiveGlfw) glfwVerificationNatives 'org.lwjgl:lwjgl-glfw:3.3.3:natives-windows'
+    // Bundle Google's supported authentication library for standalone servers.
+    googleAuth 'com.google.auth:google-auth-library-oauth2-http:1.50.0'
+    jarJar(implementation(files(shadedGoogleAuth)))
+    additionalRuntimeClasspath files(shadedGoogleAuth)
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
+    compileOnly "curse.maven:ftb-teams-forge-404468:7878281"
+    compileOnly "curse.maven:ftb-library-forge-404465:8569579"
+    compileOnly "curse.maven:architectury-api-419699:5786327"
+    compileOnly "curse.maven:curios-309927:6529130"
 
-    modApi("me.shedaniel.cloth:cloth-config-fabric:${project.cloth_version}") {
-        exclude(group: "net.fabricmc.fabric-api")
+    // Optional Jade integration used for trading-post hover information.
+    compileOnly "maven.modrinth:nvQzSEkH:ErF9rUGQ"
+
+    if (providers.gradleProperty('cplotsVerificationJar').isPresent()) {
+        compileOnly files(providers.gradleProperty('cplotsVerificationJar').get())
+        localRuntime files(providers.gradleProperty('cplotsVerificationJar').get())
+        localRuntime "curse.maven:ftb-teams-forge-404468:7878281"
+        localRuntime "curse.maven:ftb-library-forge-404465:8569579"
+        localRuntime "curse.maven:architectury-api-419699:5786327"
     }
-    include "me.shedaniel.cloth:cloth-config-fabric:${project.cloth_version}"
 
-    modApi "com.terraformersmc:modmenu:${project.mod_menu_version}"
-
-    modApi "curse.maven:ccore-573646:${project.core_file_id}"
-
-    modImplementation "curse.maven:architectury-419699:${project.architectury_file_id}"
-    modImplementation "curse.maven:ftblibrary-438495:${project.ftb_library_file_id}"
-    modImplementation "curse.maven:ftbteams-438497:${project.ftb_teams_file_id}"
-
-    modImplementation "curse.maven:jade-324717:${project.jade_file_id}"
-
-    modImplementation "dev.onyxstudios.cardinal-components-api:cardinal-components-base:5.2.2"
-    modImplementation "dev.onyxstudios.cardinal-components-api:cardinal-components-entity:5.2.2"
-    modImplementation "curse.maven:trinkets-341284:${project.trinkets_file_id}"
+    // Opt-in verification with installed vendor jars; never bundled into CEconomy.
+    if (providers.gradleProperty('tradeVerificationMods').isPresent()) {
+        // AlcoCraft's dependency is required only by this optional vendor test input.
+        localRuntime "curse.maven:architectury-api-419699:5786327"
+        localRuntime fileTree(providers.gradleProperty('tradeVerificationMods').get()) {
+            include 'etched-*.jar', 'HostileNeuralNetworks-*.jar', 'Placebo-*.jar', 'playingcards-*.jar',
+                    'Patchouli-*.jar', 'alcocraftplus-*.jar', 'niftyblocks-*.jar', 'supplementaries-*.jar', 'moonlight-*.jar'
+        }
+    }
 }
 
-processResources {
-    inputs.property "version", project.version
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    testLogging { events 'failed', 'skipped'; exceptionFormat 'full' }
+}
 
-    filesMatching("fabric.mod.json") {
-        expand "version": project.version
+// This block of code expands all declared replace properties in the specified resource targets.
+// A missing property will result in an error. Properties are expanded using ${} Groovy notation.
+var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {
+    var replaceProperties = [
+            minecraft_version      : minecraft_version,
+            minecraft_version_range: minecraft_version_range,
+            neo_version            : neo_version,
+            neo_version_range      : neo_version_range,
+            loader_version_range   : loader_version_range,
+            mod_id                 : mod_id,
+            mod_name               : mod_name,
+            mod_license            : mod_license,
+            mod_version            : mod_version,
+            mod_authors            : mod_authors,
+            mod_description        : mod_description
+    ]
+    inputs.properties replaceProperties
+    expand replaceProperties
+    from "src/main/templates"
+    into "build/generated/sources/modMetadata"
+}
+// Include the output of "generateModMetadata" as an input directory for the build
+// this works with both building through Gradle and the IDE.
+sourceSets.main.resources.srcDir generateModMetadata
+// To avoid having to run "generateModMetadata" manually, make it run on every project reload
+neoForge.ideSyncTask generateModMetadata
+
+// Example configuration to allow publishing using the maven-publish plugin
+publishing {
+    publications {
+        register('mavenJava', MavenPublication) {
+            from components.java
+        }
+    }
+    repositories {
+        maven {
+            url "file://${project.projectDir}/repo"
+        }
     }
 }
 
 tasks.withType(JavaCompile).configureEach {
-    it.options.release = 17
+    options.encoding = 'UTF-8' // Use the UTF-8 charset for Java compilation
 }
 
-java {
-    withSourcesJar()
-
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
-}
-
-jar {
-    from("LICENSE") {
-        rename { "${it}_${project.base.archivesName.get()}" }
+// IDEA no longer automatically downloads sources/javadoc jars for dependencies, so we need to explicitly enable the behavior.
+idea {
+    module {
+        downloadSources = true
+        downloadJavadoc = true
     }
 }
 
-publishing {
-    publications {
-        create("mavenJava", MavenPublication) {
-            from components.java
-        }
-    }
+// Shared release destination and per-mod previous-version cleanup.
+ext.workspacePublishAlias = 'copyLatestBuild'
+apply from: '../build-tools/shared-release-output.gradle'
 
-    repositories {}
+// Game test worlds persist between runs; stale trading posts and directory entries from earlier
+// runs make tests flaky. Start each game test run from a fresh world.
+def gameTestWorlds = [
+        runGameTestServer       : ['run-game-tests'],
+        runTradeGameTestServer  : ['run-standalone-trade-tests', 'run-vendor-trade-tests'],
+        runCplotsGameTestServer : ['run-cplots-economy-tests'],
+]
+tasks.matching { gameTestWorlds.containsKey(it.name) }.configureEach { task ->
+    // Resolve paths at configuration time so the action holds no Project reference (configuration cache).
+    def worlds = gameTestWorlds[task.name].collect { dir -> project.file("${dir}/world") }
+    task.doFirst {
+        worlds.each { File world -> world.deleteDir() }
+    }
 }
 
+// CurseForge upload: set the CURSEFORGE_TOKEN environment variable, then run `./gradlew publishMods`.
+// Without the token it only does a dry run. Release type: -PreleaseType=release|beta|alpha (default release).
+// The changelog is the "Updated to <version>:" section of changelog-neoforge.md, matching the
+// plain-text "What's new" format of this project's earlier CurseForge files.
+def changelogFor = { String ver ->
+    def lines = file('changelog-neoforge.md').readLines('UTF-8')
+    def start = lines.findIndexOf { it.trim() == "Updated to ${ver}:".toString() }
+    if (start < 0) throw new GradleException("changelog-neoforge.md has no 'Updated to ${ver}:' section; add one before publishing")
+    // Only a version heading such as 'Updated to 1.0.1:' starts the next section.
+    def end = (start + 1..<lines.size()).find { lines[it].trim() ==~ /Updated to \d[\w.+-]*:/ } ?: lines.size()
+    return lines.subList(start, end).join(System.lineSeparator()).trim()
+}
 publishMods {
-
-    file = remapJar.archiveFile
-    changelog = file("changelog.txt").text
-    type = STABLE
-    modLoaders.add("fabric")
-
+    file = jar.archiveFile
+    displayName = "CEconomy ${project.version}"
+    version = project.version.toString()
+    changelog = providers.provider { changelogFor(project.version.toString()) }
+    def releaseType = providers.gradleProperty('releaseType').getOrElse('release')
+    type = releaseType == 'release' ? STABLE : releaseType == 'alpha' ? ALPHA : BETA
+    modLoaders.add('neoforge')
+    dryRun = providers.environmentVariable('CURSEFORGE_TOKEN').getOrNull() == null
     curseforge {
-        projectId = curseforge_project_id
-        accessToken = project.findProperty('curseforge_apikey') ?: '0'
-        minecraftVersions.add("1.20.1")
-        javaVersions.add(JavaVersion.VERSION_17)
-        clientRequired = true
-        serverRequired = true
-        requires("ccore", "trinkets")
-    }
-
-    modrinth {
-        accessToken = project.findProperty('modrinth_apikey') ?: '0'
-        projectId = modrinth_project_id
-        minecraftVersions.add("1.20.1")
-
-        requires("ccore", "trinkets")
+        projectId = '1180073'
+        accessToken = providers.environmentVariable('CURSEFORGE_TOKEN')
+        minecraftVersions.add(project.minecraft_version)
+        javaVersions.add(JavaVersion.VERSION_21)
+        client = true
+        server = true
+        changelogType = 'text'
+        optional('ftb-teams-forge', 'curios', 'jade')
     }
 }

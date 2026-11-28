@@ -1,0 +1,32 @@
+CEconomy 1.0.14: usable namespaced provider binding
+
+The matching command used Brigadier's word parser, which stops at ':' and thus
+cannot read a namespaced provider ID such as calemicrime:cannabis. Replaced it
+with Minecraft's ResourceLocationArgument. Operator permission, loaded-block,
+buying-post, configured-template and provider-existence checks are preserved.
+
+setMatchBinding now synchronizes the block entity after persisting a bind/clear,
+so clients update their matching UI immediately. No item or pricing rules change.
+This release preserves CEconomy 1.0.13 inventory-click selling, source independence
+and the current trade-finder improvements. Network protocol stays main:6.
+Compatible cannabis display adapter: CalemiCrime 2.0.52.
+
+One cannabis server buyer setup:
+1. Create/configure an admin trading post as an operator.
+2. Configure the post to buy from players, use any filled cannabis bag as its
+   template, and set the amount to one.
+3. In the post's dimension run:
+   /ceconomy matching bind <x> <y> <z> calemicrime:cannabis partial
+4. This post accepts eligible bags across strains and potency grades. The
+   CalemiCrime table supplies each variant price, not the sample bag's fixed price.
+5. Non-admin posts debit their connected bank and retain the actual purchased
+   bags; admin posts use the existing server payout/discard behavior.
+
+The binding is saved with the post. Ordinary unbound player posts still match
+their precise advertised item components. Existing candidate cannabis prices
+remain unchanged and still require the planned balance review.
+
+Only compilation/packaging performed. Runtime and server acceptance remain
+deferred at the user's request. Nothing deployed or installed; no worlds or
+playerdata changed.
+Release SHA256: 67BEFA8EE0365C9D161DB5E9E6B2512ADC9059B3A906A4C2E5635E519F701F2D

@@ -1,0 +1,33 @@
+CEconomy 1.0.12: component-preserving trading-post selection
+
+Cause: TradingPostSetTradeStackC2SPacket and TradingPostSetTradeStackS2CPacket
+used SimpleItemStackCodec, which encoded only the item registry ID and count.
+Selecting a component-bearing item erased its identity on the server. This
+also discarded names, variant data and other registered item components.
+
+Fix: both selection packets use RegistryFriendlyByteBuf and Minecraft's
+ItemStack.OPTIONAL_STREAM_CODEC, and are registered for play only. Empty
+selections remain supported. Server editor permission, distance and active
+menu validation remains in place; the selection is still normalized to count 1.
+No mod-specific interpretation or new dependency was added.
+The shared protocol version advances from ceconomy:main:4 to :main:5 to reject
+incompatible peers. Install CEconomy 1.0.12 on both client and server.
+
+Isolated verification (BlockMigrator project verification/ceconomy-trade-stack-1011):
+- 46 unit tests passed.
+- 47 required native GameTests passed, including 3 new packet regressions.
+- Against the unchanged old source, two new regressions failed with
+  C2S lost selected components/count and Server edit lost components.
+- New regression coverage: names/custom data in both packet directions;
+  ordinary and empty stacks; authorized server edit, close, save/load and
+  reopen; unauthorized, distant and no-menu edits rejected.
+- The isolated runtime contains CEconomy without CalemiCrime or CPlots.
+  The regression fixtures use generic item variants, not cannabis logic.
+
+Source was copied with hash guards before publication. Existing 1.0.11 tooltips, branding,
+trade finder, pricing and other work is preserved. Manual connected multiplayer
+GUI validation is still outstanding. Existing trade selections which already
+lost their data must be selected again from a correctly populated item stack.
+No live/reference/world/playerdata or installed pack was modified.
+
+Release SHA256: 1DDDC6F23754114A0302DC91DE0D4D459237DA449407F7D984DAA51CD0440E84

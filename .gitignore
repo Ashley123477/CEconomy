@@ -1,40 +1,55 @@
 # gradle
-
-.gradle/
 build/
+.gradle/
 out/
-classes/
 
-# eclipse
-
-*.launch
+# run folders
+run/
+runs/
+run-*/
+run-data/
+repo/
+logs/
+*.log
 
 # idea
-
 .idea/
 *.iml
 *.ipr
 *.iws
 
-# vscode
-
-.settings/
-.vscode/
+# eclipse
 bin/
+eclipse/
+*.launch
+.settings/
+.metadata/
 .classpath
 .project
+.factorypath
 
-# macos
+# vscode
+.vscode/
 
-*.DS_Store
+# jars (the Gradle wrapper is kept)
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
 
-# fabric
+# generated caches
+.cache/
 
-run/
+# secrets and local settings (CURSEFORGE_TOKEN stays an environment variable)
+.env
+.env.*
+*.env
+local.properties
+gradle-local.properties
+*.pem
+*.p12
+*.keystore
+credentials*.json
+service-account*.json
 
-# java
-
-hs_err_*.log
-replay_*.log
-*.hprof
-*.jfr
+# os files
+.DS_Store
+Thumbs.db

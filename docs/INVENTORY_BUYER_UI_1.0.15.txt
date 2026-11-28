@@ -1,0 +1,27 @@
+CEconomy 1.0.15: matching buyer screen
+Date: 2026-10-12
+
+The matching buyer UI now shows the server-provided eligible inventory quantity
+and total value. Until prices arrive it displays Checking prices. Its instruction
+is Click inventory items to sell. Old quote/set/reset/Sell-button controls are
+hidden for matching buyers, avoiding the stale Request offer prompt.
+
+Request offer was the prior quote UI's fallback when there was no current timed
+matching quote. It did not mean the configured buyer could not buy the bags.
+The screen now uses InventorySellService snapshots rather than requesting old
+set-based quotes for matching buyers.
+
+Existing click-one, Shift-click-stack, Ctrl+Shift-click-all eligible items,
+per-stack price tooltips and successful-sale particles/sound are preserved.
+Server-authoritative selection, token validation, stock/funds/capacity checks
+and atomic sale commit paths were not relaxed. Ordinary fixed-item posts retain
+their existing controls. Generic matching providers remain supported; no
+CalemiCrime item IDs or dependency were added. English labels were added.
+
+Build: offline compileJava and jar succeeded. Runtime, GUI, multiplayer and
+regression tests were deferred at the user's request. Protocol main:6 unchanged.
+
+Publication is limited to project sources, this report and build/libs release.
+Original worlds, playerdata, installed packs, synced reference and live server
+are not modified. Nothing deployed.
+Release ceconomy-1.0.15.jar SHA256: E87EDD50F24D9CA5C0F8669C5C2FC07A8B331F3DC87E245B617FD698D07A5295
