@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "C": {
+      "item": "ceconomy:currency_network_cable"
+    },
+    "I": {
+      "tag": "c:ingots/iron"
+    },
+    "X": {
+      "tag": "c:dusts/redstone"
+    }
+  },
+  "pattern": [
+    "CIC",
+    "IXI",
+    "CIC"
+  ],
+  "result": {
+    "id": "ceconomy:currency_network_gate"
+  },
+  "show_notification": true
+}
